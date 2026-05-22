@@ -18,7 +18,7 @@ dotenv.config();
 
 const app = express();
 
-app.use(cors({ origin: '*' }));
+app.use(cors());
 
 // Middleware para parsear JSON y capturar el body en texto crudo (para validar firmas de webhooks)
 app.use(express.json({
