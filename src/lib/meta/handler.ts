@@ -89,6 +89,38 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
             required: ["textoBusqueda", "idSucursal"],
           },
         },
+      },
+      {
+        type: "function",
+        function: {
+          name: "crearPedido",
+          description: "Crea un pedido en el sistema Hermes una vez que el cliente haya confirmado la lista de productos.",
+          parameters: {
+            type: "object",
+            properties: {
+              notas: {
+                type: "string",
+                description: "Notas adicionales o instrucciones del cliente para el pedido",
+              },
+              productos: {
+                type: "array",
+                description: "Lista de productos a incluir en el pedido",
+                items: {
+                  type: "object",
+                  properties: {
+                    id_unidad_venta: { type: "number", description: "ID de la unidad de venta del producto" },
+                    nombre_producto: { type: "string", description: "Nombre del producto" },
+                    cantidad: { type: "number", description: "Cantidad solicitada" },
+                    precio_unitario: { type: "number", description: "Precio unitario (precio_venta)" },
+                    precio_mayoreo: { type: "number", description: "Precio mayoreo" }
+                  },
+                  required: ["id_unidad_venta", "nombre_producto", "cantidad", "precio_unitario", "precio_mayoreo"]
+                }
+              }
+            },
+            required: ["productos"],
+          },
+        },
       }
     ];
 
@@ -150,6 +182,46 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: JSON.stringify({ error: "Error de conexión con la API" }),
+            });
+          }
+        } else if (tc.function?.name === "crearPedido") {
+          const args = JSON.parse(tc.function.arguments);
+          console.log(`[webhook] Ejecutando tool crearPedido con args:`, args);
+
+          try {
+            const apiUrl = 'https://elamigos-elamigosapi.xj7zln.easypanel.host';
+            const res = await fetch(`${apiUrl}/api/hermesbot/crearPedido`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6NywiaWF0IjoxNzc4ODYyNDM1fQ.F5LCAIsHw2PKlJVnaXNlAX5mDhUicLvACopOvqkxbnE`
+              },
+              body: JSON.stringify(args)
+            });
+            let toolResult = "";
+
+            if (res.ok) {
+              const data = await res.json();
+              console.log(`[webhook] API OK (Status ${res.status}). Datos recibidos:`, data);
+              toolResult = JSON.stringify(data);
+            } else {
+              const errorText = await res.text();
+              console.error(`[webhook] API ERROR (Status ${res.status}):`, errorText);
+              toolResult = JSON.stringify({ error: "No se pudo crear el pedido" });
+            }
+
+            messages.push({
+              role: "tool",
+              tool_call_id: toolCall.id,
+              content: toolResult,
+            });
+
+          } catch (e) {
+            console.error("[webhook] Error ejecutando tool fetch para crearPedido:", e);
+            messages.push({
+              role: "tool",
+              tool_call_id: toolCall.id,
+              content: JSON.stringify({ error: "Error de conexión al crear el pedido" }),
             });
           }
         }

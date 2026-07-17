@@ -38,12 +38,14 @@ app.get('/api/webhook', (req, res) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
+  console.log('[webhook] GET recibido - mode:', mode, '| token_match:', token === process.env.META_VERIFY_TOKEN);
+
   if (mode === 'subscribe' && token === process.env.META_VERIFY_TOKEN) {
-    console.log('[webhook] Webhook verificado correctamente con Meta');
+    console.log('[webhook] ✅ Verificación exitosa. Respondiendo challenge:', challenge);
     res.set('Content-Type', 'text/plain');
     res.status(200).send(challenge);
   } else {
-    console.warn('[webhook] Intento de verificación fallido');
+    console.warn('[webhook] ❌ Verificación fallida. Token recibido:', token, '| Token esperado:', process.env.META_VERIFY_TOKEN ? '(configurado)' : '(NO configurado en .env)');
     res.status(403).send('forbidden');
   }
 });
@@ -53,9 +55,11 @@ app.post('/api/webhook', (req, res) => {
   const rawBody = (req as any).rawBody || '';
   const sig = req.headers['x-hub-signature-256'] as string | undefined;
 
+  console.log('[webhook] POST recibido - sig presente:', !!sig, '| rawBody length:', rawBody.length);
+
   const ok = verifySignature(rawBody, sig || null, process.env.META_APP_SECRET || '');
   if (!ok) {
-    console.warn('[webhook] Firma no válida o ausente');
+    console.warn('[webhook] ❌ Firma no válida o ausente');
     return res.status(401).send('invalid signature');
   }
 
