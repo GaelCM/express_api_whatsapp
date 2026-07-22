@@ -61,7 +61,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
   try {
     const history = await getRecentHistory(fresh.id, 20);
     const messages = [
-      { role: "system", content: SYSTEM_PROMPT },
+      { role: "system", content: `${SYSTEM_PROMPT}\n\n[INFO INTERNA] El número de teléfono de este usuario es: ${phone}` },
       ...history.map(m => ({
         role: m.role === 'human' ? 'assistant' : m.role,
         content: m.content
@@ -203,6 +203,13 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
           }
         } else if (tc.function?.name === "crearPedido") {
           const args = JSON.parse(tc.function.arguments);
+          // HOTFIX: Asegurarnos de que precio_mayoreo sea un booleano para no crashear la BD de Hermes
+          if (args.productos && Array.isArray(args.productos)) {
+            args.productos = args.productos.map((p: any) => ({
+              ...p,
+              precio_mayoreo: typeof p.precio_mayoreo === 'boolean' ? p.precio_mayoreo : false
+            }));
+          }
           console.log(`[webhook] Ejecutando tool crearPedido con args:`, args);
 
           try {
