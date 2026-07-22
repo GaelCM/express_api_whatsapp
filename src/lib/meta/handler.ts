@@ -121,6 +121,23 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
             required: ["productos"],
           },
         },
+      },
+      {
+        type: "function",
+        function: {
+          name: "buscarCliente",
+          description: "Busca si el número de WhatsApp del remitente está registrado como cliente en el sistema. Úsar ANTES de mostrar el resumen del pedido para personalizar el saludo con el nombre del cliente.",
+          parameters: {
+            type: "object",
+            properties: {
+              telefono: {
+                type: "string",
+                description: "El número de teléfono del remitente tal como llega de WhatsApp (ej. '521XXXXXXXXXX')",
+              }
+            },
+            required: ["telefono"],
+          },
+        },
       }
     ];
 
@@ -196,7 +213,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6NywiaWF0IjoxNzc4ODYyNDM1fQ.F5LCAIsHw2PKlJVnaXNlAX5mDhUicLvACopOvqkxbnE`
               },
-              body: JSON.stringify(args)
+              body: JSON.stringify({ ...args, telefonoRemitente: phone })  // phone = número WA del cliente
             });
             let toolResult = "";
 
@@ -222,6 +239,46 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: JSON.stringify({ error: "Error de conexión al crear el pedido" }),
+            });
+          }
+        } else if (tc.function?.name === "buscarCliente") {
+          const args = JSON.parse(tc.function.arguments);
+          console.log(`[webhook] Ejecutando tool buscarCliente con args:`, args);
+
+          try {
+            const apiUrl = 'https://elamigos-elamigosapi.xj7zln.easypanel.host';
+            const queryParams = new URLSearchParams({ telefono: args.telefono });
+            const res = await fetch(`${apiUrl}/api/hermesbot/buscarCliente?${queryParams.toString()}`, {
+              method: 'GET',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6NywiaWF0IjoxNzc4ODYyNDM1fQ.F5LCAIsHw2PKlJVnaXNlAX5mDhUicLvACopOvqkxbnE`
+              }
+            });
+            let toolResult = "";
+
+            if (res.ok) {
+              const data = await res.json();
+              console.log(`[webhook] API OK (Status ${res.status}). Datos recibidos:`, data);
+              toolResult = JSON.stringify(data);
+            } else {
+              const errorText = await res.text();
+              console.error(`[webhook] API ERROR (Status ${res.status}):`, errorText);
+              toolResult = JSON.stringify({ error: "No se pudo buscar el cliente" });
+            }
+
+            messages.push({
+              role: "tool",
+              tool_call_id: toolCall.id,
+              content: toolResult,
+            });
+
+          } catch (e) {
+            console.error("[webhook] Error ejecutando tool fetch para buscarCliente:", e);
+            messages.push({
+              role: "tool",
+              tool_call_id: toolCall.id,
+              content: JSON.stringify({ error: "Error de conexión al buscar el cliente" }),
             });
           }
         }
