@@ -112,7 +112,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
                     nombre_producto: { type: "string", description: "Nombre del producto" },
                     cantidad: { type: "number", description: "Cantidad solicitada" },
                     precio_unitario: { type: "number", description: "Precio unitario (precio_venta)" },
-                    precio_mayoreo: { type: "number", description: "Precio mayoreo" }
+                    precio_mayoreo: { type: "boolean", description: "true si aplica precio mayoreo, false si es precio normal" }
                   },
                   required: ["id_unidad_venta", "nombre_producto", "cantidad", "precio_unitario", "precio_mayoreo"]
                 }
