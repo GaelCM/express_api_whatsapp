@@ -142,6 +142,9 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
     ];
 
     const startTime = Date.now();
+    const MAX_TOOL_ROUNDS = 6; // Evitar loops infinitos
+    let roundCount = 0;
+
     let completion = await openai.chat.completions.create({
       model: model,
       messages: messages,
@@ -150,23 +153,23 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
 
     let responseMessage = completion.choices[0]?.message;
 
-    // Si el modelo decide llamar a una herramienta
-    if (responseMessage?.tool_calls) {
-      messages.push(responseMessage); // Agregamos el mensaje del assistant con los tool_calls
+    // Agentic loop: seguir ejecutando tools hasta que el modelo genere una respuesta de texto
+    while (responseMessage?.tool_calls && responseMessage.tool_calls.length > 0 && roundCount < MAX_TOOL_ROUNDS) {
+      roundCount++;
+      messages.push(responseMessage); // Agregar el mensaje del assistant con los tool_calls
 
+      // Procesar TODAS las tool calls de esta ronda (pueden ser paralelas)
       for (const toolCall of responseMessage.tool_calls) {
         const tc = toolCall as any;
         if (tc.function?.name === "buscarProductosLLM") {
           const args = JSON.parse(tc.function.arguments);
-          console.log(`[webhook] Ejecutando tool buscarProductosLLM con args:`, args);
+          console.log(`[webhook][ronda ${roundCount}] Ejecutando tool buscarProductosLLM con args:`, args);
 
           try {
-            // Reemplaza esta URL con la ruta real de tu backend si es distinta
             const apiUrl = 'https://elamigos-elamigosapi.xj7zln.easypanel.host';
             const queryParams = new URLSearchParams({ texto: args.textoBusqueda });
             if (args.idSucursal) queryParams.append('idSucursal', args.idSucursal.toString());
 
-            // Endpoint de búsqueda
             const res = await fetch(`${apiUrl}/api/productos/buscarLLM?${queryParams.toString()}`, {
               method: 'GET',
               headers: {
@@ -186,12 +189,11 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               toolResult = JSON.stringify({ error: "No se pudieron encontrar productos" });
             }
 
-            // Agregamos el resultado al historial de la conversación
             messages.push({
               role: "tool",
               tool_call_id: toolCall.id,
               content: toolResult,
-            });
+            } as any);
 
           } catch (e) {
             console.error("[webhook] Error ejecutando tool fetch:", e);
@@ -199,7 +201,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: JSON.stringify({ error: "Error de conexión con la API" }),
-            });
+            } as any);
           }
         } else if (tc.function?.name === "crearPedido") {
           const args = JSON.parse(tc.function.arguments);
@@ -210,7 +212,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               precio_mayoreo: typeof p.precio_mayoreo === 'boolean' ? p.precio_mayoreo : false
             }));
           }
-          console.log(`[webhook] Ejecutando tool crearPedido con args:`, args);
+          console.log(`[webhook][ronda ${roundCount}] Ejecutando tool crearPedido con args:`, args);
 
           try {
             const apiUrl = 'https://elamigos-elamigosapi.xj7zln.easypanel.host';
@@ -220,7 +222,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
                 'Content-Type': 'application/json',
                 'Authorization': `Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6NywiaWF0IjoxNzc4ODYyNDM1fQ.F5LCAIsHw2PKlJVnaXNlAX5mDhUicLvACopOvqkxbnE`
               },
-              body: JSON.stringify({ ...args, telefonoRemitente: phone })  // phone = número WA del cliente
+              body: JSON.stringify({ ...args, telefonoRemitente: phone })
             });
             let toolResult = "";
 
@@ -238,7 +240,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: toolResult,
-            });
+            } as any);
 
           } catch (e) {
             console.error("[webhook] Error ejecutando tool fetch para crearPedido:", e);
@@ -246,11 +248,11 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: JSON.stringify({ error: "Error de conexión al crear el pedido" }),
-            });
+            } as any);
           }
         } else if (tc.function?.name === "buscarCliente") {
           const args = JSON.parse(tc.function.arguments);
-          console.log(`[webhook] Ejecutando tool buscarCliente con args:`, args);
+          console.log(`[webhook][ronda ${roundCount}] Ejecutando tool buscarCliente con args:`, args);
 
           try {
             const apiUrl = 'https://elamigos-elamigosapi.xj7zln.easypanel.host';
@@ -278,7 +280,7 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: toolResult,
-            });
+            } as any);
 
           } catch (e) {
             console.error("[webhook] Error ejecutando tool fetch para buscarCliente:", e);
@@ -286,17 +288,23 @@ async function handleIncomingMessage(msg: any, pushName: string | null) {
               role: "tool",
               tool_call_id: toolCall.id,
               content: JSON.stringify({ error: "Error de conexión al buscar el cliente" }),
-            });
+            } as any);
           }
         }
       }
 
-      // Segunda llamada a OpenAI con los resultados de las herramientas
+      // Siguiente ronda: llamar al LLM con los resultados de tools
+      console.log(`[webhook] Ronda ${roundCount} de tools completada, consultando al LLM de nuevo...`);
       completion = await openai.chat.completions.create({
         model: model,
         messages: messages,
+        tools: tools,
       });
       responseMessage = completion.choices[0]?.message;
+    }
+
+    if (roundCount >= MAX_TOOL_ROUNDS) {
+      console.warn(`[webhook] Se alcanzó el límite de ${MAX_TOOL_ROUNDS} rondas de tools`);
     }
 
     const reply = responseMessage?.content || "Lo siento, ocurrió un error procesando tu solicitud.";
